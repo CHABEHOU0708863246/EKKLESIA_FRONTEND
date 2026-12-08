@@ -69,7 +69,13 @@ photoUrl: SafeUrl | null = null;
   loadingPreachers = signal(false);
 
   // ── Statistiques ──
+  /** Totaux renvoyés par le serveur sur TOUTES les pages (filtres appliqués). */
+  serverSummary = signal<any | null>(null);
+
   stats = computed(() => {
+    const summary = this.serverSummary();
+    if (summary && summary.total > 0) return summary;
+    // Repli (ancien serveur sans totaux) : calcul sur la page affichée.
     const services = this.services();
     if (!services.length) return null;
     return ServiceUtils.getServiceStats(services);
@@ -267,12 +273,14 @@ photoUrl: SafeUrl | null = null;
 
           if (success && data && data.items) {
             this.services.set(data.items);
+            this.serverSummary.set(data.summary ?? null);
             this.totalCount.set(data.totalCount || 0);
             this.currentPage.set(data.currentPage || 1);
             this.totalPages.set(data.totalPages || 1);
             this.error.set(null);
           } else {
             this.services.set([]);
+            this.serverSummary.set(null);
             this.totalCount.set(0);
             this.error.set(message || 'Impossible de charger les cultes.');
           }
