@@ -10,6 +10,8 @@ import { Content, ContentType, ContentUtils } from '../../../../../core/models/C
 import { Permissions } from '../../../../../core/services/Permissions/permissions';
 import { Contents } from '../../../../../core/services/Content/contents';
 import { MobileFilterSheet } from '../../../../../core/components/mobile-filter-sheet/mobile-filter-sheet';
+import { Church as ChurchService } from '../../../../../core/services/Church/church';
+import { CurrentAssignmentService } from '../../../../../core/services/Auth/current-assignment.service';
 
 // Interface locale pour une newsletter (extension de Content)
 interface NewsletterItem extends Content {
@@ -32,6 +34,13 @@ export class Newsletter implements OnInit, OnDestroy {
   private fb = inject(FormBuilder);
   private router = inject(Router);
   public permissions = inject(Permissions);
+  private churchService = inject(ChurchService);
+  private assignment = inject(CurrentAssignmentService);
+
+  /** Églises proposées dans le formulaire (l'église est obligatoire côté serveur). */
+  churches = signal<{ id: string; name: string }[]>([]);
+  /** Église de l'utilisateur connecté, utilisée pour préremplir le formulaire. */
+  private defaultChurchId = '';
 
   // ── État ──
   loading = signal(true);
@@ -94,12 +103,14 @@ export class Newsletter implements OnInit, OnDestroy {
       title: ['', [Validators.required, Validators.minLength(3)]],
       content: ['', [Validators.required, Validators.minLength(10)]],
       recipients: ['', [Validators.required]],
+      churchId: ['', [Validators.required]],
       status: ['draft'],
     });
   }
 
   ngOnInit(): void {
     this.loadNewsletters();
+    this.loadChurches();
 
     // Recherche en temps réel
     // On peut filtrer côté client
@@ -148,6 +159,37 @@ export class Newsletter implements OnInit, OnDestroy {
       });
   }
 
+  // ── Églises ──
+  private loadChurches(): void {
+    this.churchService.getAllChurches()
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: (response: any) => {
+          const list = (response?.data ?? []) as any[];
+          this.churches.set(list.map((c) => ({ id: c.id, name: c.name })));
+          this.applyDefaultChurch();
+        },
+        error: () => this.churches.set([]),
+      });
+
+    this.assignment.get()
+      .pipe(takeUntil(this.destroy$))
+      .subscribe((a) => {
+        this.defaultChurchId = a.churchId ?? '';
+        this.applyDefaultChurch();
+      });
+  }
+
+  /** Préremplit l'église : celle de l'utilisateur, sinon l'unique église proposée. */
+  private applyDefaultChurch(): void {
+    const ctrl = this.form.get('churchId');
+    if (!ctrl || ctrl.value) return;
+    const list = this.churches();
+    const fallback = list.length === 1 ? list[0].id : '';
+    const value = this.defaultChurchId || fallback;
+    if (value) ctrl.setValue(value);
+  }
+
   // ── Mapping Content → NewsletterItem ──
   private mapToNewsletter(content: any): NewsletterItem {
     return {
@@ -171,7 +213,9 @@ export class Newsletter implements OnInit, OnDestroy {
         sentAt: data.status === 'sent' ? new Date().toISOString() : null,
       },
       tags: ['newsletter'],
-      churchId: '', // à récupérer du contexte utilisateur
+      // Église obligatoire côté serveur : celle choisie dans le formulaire
+      // (préremplie avec l'église de l'utilisateur) ou celle de la newsletter.
+      churchId: data.churchId || this.defaultChurchId || '',
       isPublished: data.status === 'sent',
       isFeatured: false,
     };
@@ -202,8 +246,10 @@ export class Newsletter implements OnInit, OnDestroy {
       title: '',
       content: '',
       recipients: '',
+      churchId: '',
       status: 'draft',
     });
+    this.applyDefaultChurch();
     this.showForm.set(true);
   }
 
@@ -215,8 +261,10 @@ export class Newsletter implements OnInit, OnDestroy {
       title: newsletter.title,
       content: newsletter.description || '',
       recipients: (newsletter.recipients || []).join(', '),
+      churchId: (newsletter as any).churchId || '',
       status: newsletter.status || 'draft',
     });
+    this.applyDefaultChurch();
     this.showForm.set(true);
   }
 

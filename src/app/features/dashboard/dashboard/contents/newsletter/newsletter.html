@@ -135,6 +135,17 @@
         </div>
 
         <div class="nl-field">
+          <label for="churchId">Église <span class="nl-required">*</span></label>
+          <select id="churchId" formControlName="churchId">
+            <option value="">-- Choisir une église --</option>
+            @for (church of churches(); track church.id) {
+            <option [value]="church.id">{{ church.name }}</option>
+            }
+          </select>
+          <p class="nl-error" *ngIf="isFieldInvalid('churchId')">Veuillez choisir l'église.</p>
+        </div>
+
+        <div class="nl-field">
           <label for="recipients">Destinataires <span class="nl-required">*</span></label>
           <input id="recipients" type="text" formControlName="recipients" placeholder="Ex: tous, groupe1, groupe2, email@exemple.com" />
           <p class="nl-hint">Séparez les groupes par des virgules.</p>
