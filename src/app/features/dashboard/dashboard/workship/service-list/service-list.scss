@@ -454,3 +454,103 @@
     align-items: center;
   }
 }
+
+// ─── FILTRE PAR DATE ─────────────────────────────────────────
+
+.sl-date-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.sl-period-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sl-chip {
+  min-height: 40px;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  border: 1px solid #d0d7de;
+  background: var(--color-surface, #fff);
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+
+  &.active {
+    background: #2a6f94;
+    border-color: #2a6f94;
+    color: #fff;
+  }
+
+  &.sl-chip-clear {
+    border-style: dashed;
+  }
+}
+
+.sl-date-range {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.sl-date-field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+
+  input {
+    min-height: 40px;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+  }
+}
+
+@media (max-width: 768px) {
+  .sl-container {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .sl-date-filter,
+  .sl-date-range {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sl-period-btns .sl-chip {
+    flex: 1 1 auto;
+  }
+
+  .sl-date-field {
+    justify-content: space-between;
+
+    input { flex: 1; }
+  }
+
+  // Statistiques : 2 colonnes compactes au lieu d'une longue colonne.
+  .sl-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+
+  .sl-stat-card {
+    padding: 0.6rem;
+  }
+
+  .sl-stat-value {
+    font-size: 1.4rem;
+  }
+
+  .sl-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

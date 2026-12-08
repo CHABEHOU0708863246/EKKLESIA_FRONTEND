@@ -65,41 +65,59 @@
   </div>
 </div>
 
-<!-- Mode 1 : pasteur du système -->
+<!-- Mode 1 : pasteur du système (recherche + liste cliquable) -->
 @if (!isExternalPreacher) {
   <div class="sf-field">
     <label>Pasteur <span class="sf-required">*</span></label>
-    <select formControlName="preacherId" [size]="filteredPreachers().length > 6 ? 6 : 1">
-      <option value="">-- Choisir un pasteur --</option>
 
-      <!-- Secours : pasteur enregistré absent de la liste chargée -->
-      @if (form.get('preacherId')?.value &&
-           !filteredPreachers().length &&
-           !preacherFilter()) {
-        <option [value]="form.get('preacherId')?.value">
-          (pasteur enregistré — hors liste)
-        </option>
-      }
-
-      @for (user of filteredPreachers(); track user.id) {
-        <option [value]="user.id">
-          {{ getUserFullName(user) }} — {{ getPreacherRoleLabel(user) }}
-        </option>
-      }
-    </select>
-
-    @if (loadingPreachers()) {
-      <p class="sf-field-hint">Chargement des pasteurs…</p>
-    } @else if (filteredPreachers().length === 0) {
-      <p class="sf-field-hint">
-        Aucun pasteur trouvé. Choisissez « Invité extérieur » si nécessaire.
-      </p>
+    @if (selectedPreacher() && !preacherListOpen()) {
+      <div class="sf-picked">
+        <span class="sf-mini-avatar">{{ (getUserFullName(selectedPreacher()!) || '?').charAt(0) }}</span>
+        <span class="sf-mini-info">
+          <strong>{{ getUserFullName(selectedPreacher()!) }}</strong>
+          <span class="sf-mini-role">{{ getPreacherRoleLabel(selectedPreacher()!) }}</span>
+        </span>
+        <button type="button" class="sf-btn-secondary sf-btn-small" (click)="changePreacher()">Changer</button>
+      </div>
     } @else {
-      <p class="sf-field-hint">{{ filteredPreachers().length }} pasteur(s) disponible(s)</p>
+      <div class="sf-search-wrap">
+        <input type="search" inputmode="search" autocomplete="off"
+               placeholder="🔍 Tapez le nom du pasteur…"
+               [value]="preacherFilter()"
+               (input)="onPreacherFilterInput($event)"
+               (focus)="preacherListOpen.set(true)">
+      </div>
+
+      @if (loadingPreachers()) {
+        <p class="sf-field-hint">Chargement des pasteurs…</p>
+      } @else if (allPreachers().length === 0) {
+        <p class="sf-field-hint">
+          Liste des pasteurs indisponible.
+          <button type="button" class="sf-link-btn" (click)="retryLoadPreachers()">Réessayer</button>
+          ou choisissez « Invité extérieur ».
+        </p>
+      } @else {
+        <div class="sf-pick-list" role="listbox">
+          @for (user of filteredPreachers(); track user.id) {
+            <button type="button" class="sf-search-result" role="option"
+                    [class.sf-selected]="user.id === form.get('preacherId')?.value"
+                    (click)="selectPreacher(user)">
+              <span class="sf-mini-avatar">{{ (getUserFullName(user) || '?').charAt(0) }}</span>
+              <span class="sf-mini-info">
+                <strong>{{ getUserFullName(user) }}</strong>
+                <span class="sf-mini-role">{{ getPreacherRoleLabel(user) }}</span>
+              </span>
+            </button>
+          } @empty {
+            <p class="sf-field-hint" style="padding:0.6rem 0.8rem">Aucun pasteur ne correspond à « {{ preacherFilter() }} ».</p>
+          }
+        </div>
+        <p class="sf-field-hint">{{ filteredPreachers().length }} pasteur(s) — touchez un nom pour le choisir.</p>
+      }
     }
 
     <p class="sf-error-text" *ngIf="isFieldInvalid('preacherId')">
-      Veuillez sélectionner un pasteur.
+      Veuillez choisir un pasteur.
     </p>
   </div>
 }
@@ -129,16 +147,6 @@
         <label>Texte biblique</label>
         <input type="text" formControlName="bibleText" placeholder="Ex: Jean 3:16">
       </div>
-    </div>
-
-    <!-- ─── STATUT ─── -->
-    <div class="sf-field">
-      <label>Statut</label>
-      <select formControlName="status">
-        @for (opt of statusOptions; track opt.value) {
-        <option [value]="opt.value">{{ opt.label }}</option>
-        }
-      </select>
     </div>
 
     <!-- ─── NOTES ─── -->
@@ -190,13 +198,14 @@
     <!-- ✅ Photos justificatives (1 à 5) — RG-PHOTO -->
     <div class="sf-field">
       <app-multi-photo-upload
-        label="Photos justificatives (obligatoire pour valider les présences)"
-        hint="1 à 5 photos — JPEG, PNG, WEBP ; 5 Mo max/photo."
+        label="Photos du culte (au moins 1)"
+        [hint]="isEditMode() ? 'Les photos déjà enregistrées sont gardées. Ajoutez-en ou retirez-en seulement si besoin.' : '1 à 5 photos — 5 Mo max par photo.'"
         [minCount]="1"
         [maxCount]="5"
         [existingPhotoIds]="existingPhotoIds"
         [resolveUrl]="resolvePhotoUrl"
-        (filesChange)="onPhotosChange($event)">
+        (filesChange)="onPhotosChange($event)"
+        (existingRemoved)="onExistingPhotoRemoved($event)">
       </app-multi-photo-upload>
     </div>
 

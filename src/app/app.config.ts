@@ -1,6 +1,6 @@
 import { ApplicationConfig, provideZoneChangeDetection, isDevMode, inject, provideAppInitializer, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { provideRouter } from '@angular/router';
+import { PreloadAllModules, provideRouter, withPreloading } from '@angular/router';
 import { provideHttpClient, withFetch, withInterceptorsFromDi, HTTP_INTERCEPTORS } from '@angular/common/http';
 import { provideClientHydration } from '@angular/platform-browser';
 import { routes } from './app.routes';
@@ -58,7 +58,9 @@ export const appConfig: ApplicationConfig = {
     }),
 
     // ✅ Routage
-    provideRouter(routes),
+    // Préchargement en arrière-plan : une fois l'écran affiché, les autres
+    // écrans sont téléchargés discrètement → navigation quasi instantanée.
+    provideRouter(routes, withPreloading(PreloadAllModules)),
 
     // ✅ Hydratation SSR — SANS `withEventReplay()` : le rejeu d'événements
     // bufferise les clics jusqu'à la fin de l'hydratation, ce qui donnait une

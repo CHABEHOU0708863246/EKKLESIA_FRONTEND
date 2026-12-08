@@ -53,13 +53,36 @@ export class Permissions {
    * Les RÔLES sont, eux, fusionnés (le JWT porte les codes, `/Auth/me` les
    * libellés) afin que tous les contrôles par rôle continuent de fonctionner.
    */
-  public async refreshFromServer(): Promise<void> {
+  /** Appel en cours : plusieurs demandes simultanées partagent la même requête. */
+  private refreshInFlight: { token: string | null; promise: Promise<void> } | null = null;
+
+  public refreshFromServer(): Promise<void> {
+    // Partagé UNIQUEMENT pour le même jeton : après une déconnexion puis une
+    // reconnexion rapide, on ne réutilise jamais l'appel de l'ancienne session.
+    const token = this.tokenService.getToken();
+    if (!this.refreshInFlight || this.refreshInFlight.token !== token) {
+      const entry = {
+        token,
+        promise: this.doRefreshFromServer().finally(() => {
+          if (this.refreshInFlight === entry) this.refreshInFlight = null;
+        }),
+      };
+      this.refreshInFlight = entry;
+    }
+    return this.refreshInFlight.promise;
+  }
+
+  private async doRefreshFromServer(): Promise<void> {
     try {
       const fresh = await firstValueFrom(
         this.http.get<{ permissions?: string[]; roles?: string[]; mustChangePassword?: boolean }>(
           `${environment.apiUrl}/api/v1/Auth/me`
         ).pipe(timeout(STARTUP_REFRESH_TIMEOUT_MS))
       );
+
+      // Session changée pendant l'appel (déconnexion / autre compte) : on
+      // n'applique pas des droits qui ne sont plus ceux de l'utilisateur.
+      if (this.refreshInFlight && this.refreshInFlight.token !== this.tokenService.getToken()) return;
 
       this.userPermissions = [...new Set(fresh?.permissions ?? [])];
 

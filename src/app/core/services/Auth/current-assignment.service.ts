@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, of } from 'rxjs';
 import { map, catchError, shareReplay } from 'rxjs/operators';
+import { Token } from '../Token/token';
 
 import { environment } from '../../../../environments/environment';
 import { ApiResponse } from '../../models/Common/api-response.model';
@@ -25,10 +26,18 @@ export interface CurrentAssignment {
 @Injectable({ providedIn: 'root' })
 export class CurrentAssignmentService {
   private readonly http = inject(HttpClient);
+  private readonly token = inject(Token);
   private readonly url = `${environment.apiUrl}/api/v1/Auth/me/scope`;
   private cache$?: Observable<CurrentAssignment>;
+  /** Jeton pour lequel le cache a été rempli : un autre compte = autre cache. */
+  private cacheToken: string | null = null;
 
   get(): Observable<CurrentAssignment> {
+    const currentToken = this.token.getToken();
+    if (this.cacheToken !== currentToken) {
+      this.cache$ = undefined;
+      this.cacheToken = currentToken;
+    }
     if (!this.cache$) {
       this.cache$ = this.http.get<ApiResponse<MyScope>>(this.url).pipe(
         map((res) => {
@@ -41,9 +50,12 @@ export class CurrentAssignmentService {
             isGlobalScope: !!s?.isGlobalScope,
           } as CurrentAssignment;
         }),
-        catchError(() =>
-          of({ churchId: null, siteId: null, churchName: null, siteName: null, isGlobalScope: false })
-        ),
+        catchError(() => {
+          // Échec (réseau, 429…) : on NE garde PAS ce résultat vide en cache,
+          // le prochain appel réessaiera.
+          this.cache$ = undefined;
+          return of({ churchId: null, siteId: null, churchName: null, siteName: null, isGlobalScope: false });
+        }),
         shareReplay(1)
       );
     }

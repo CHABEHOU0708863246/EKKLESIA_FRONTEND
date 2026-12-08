@@ -2,7 +2,7 @@
 
   <!-- HEADER -->
   <div class="sl-header">
-    <h1>📋 Programmation des cultes</h1>
+    <h1>📋 Cultes</h1>
     <div class="sl-actions">
       <button class="sl-btn-primary" [routerLink]="['/dashboard/cultes/new']">
         <i class="bx bx-plus"></i> Nouveau culte
@@ -16,10 +16,6 @@
     <div class="sl-stat-card">
       <span class="sl-stat-value">{{ stats.total }}</span>
       <span class="sl-stat-label">Total cultes</span>
-    </div>
-    <div class="sl-stat-card">
-      <span class="sl-stat-value">{{ stats.scheduled }}</span>
-      <span class="sl-stat-label">Planifiés</span>
     </div>
     <div class="sl-stat-card">
       <span class="sl-stat-value">{{ stats.completed }}</span>
@@ -62,6 +58,28 @@
   </div>
   }
 
+  <!-- FILTRE PAR DATE (toujours visible, simple) -->
+  <div class="sl-date-filter">
+    <div class="sl-period-btns">
+      <button type="button" class="sl-chip" [class.active]="activePeriod() === 'today'" (click)="setPeriod('today')">Aujourd'hui</button>
+      <button type="button" class="sl-chip" [class.active]="activePeriod() === 'week'" (click)="setPeriod('week')">Cette semaine</button>
+      <button type="button" class="sl-chip" [class.active]="activePeriod() === 'month'" (click)="setPeriod('month')">Ce mois</button>
+      @if (dateFromControl.value || dateToControl.value) {
+      <button type="button" class="sl-chip sl-chip-clear" (click)="clearDates()">✕ Toutes les dates</button>
+      }
+    </div>
+    <div class="sl-date-range">
+      <label class="sl-date-field">
+        <span>Du</span>
+        <input type="date" [formControl]="dateFromControl">
+      </label>
+      <label class="sl-date-field">
+        <span>Au</span>
+        <input type="date" [formControl]="dateToControl">
+      </label>
+    </div>
+  </div>
+
   <!-- FILTRES -->
   <div class="sl-filters">
     <app-mobile-filter-sheet title="Filtres">
@@ -69,15 +87,6 @@
       <div class="sl-field">
         <label>Rechercher</label>
         <input type="text" [formControl]="searchControl" placeholder="Titre, prédicateur, thème…">
-      </div>
-      <div class="sl-field">
-        <label>Statut</label>
-        <select [formControl]="statusControl">
-          <option value="">Tous</option>
-          @for (opt of statusOptions; track opt.value) {
-          <option [value]="opt.value">{{ opt.label }}</option>
-          }
-        </select>
       </div>
       <div class="sl-field">
         <label>Prédicateur</label>
@@ -107,7 +116,7 @@
   </div>
   } @else {
   <div class="sl-table-wrap">
-    <table class="iam-responsive-table" class="sl-table">
+    <table class="iam-responsive-table sl-table">
       <thead>
         <tr>
           <th>Titre</th>

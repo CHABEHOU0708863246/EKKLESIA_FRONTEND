@@ -1,8 +1,8 @@
 import { Injectable, Inject, PLATFORM_ID, isDevMode } from '@angular/core';
 import { HttpContextToken, HttpInterceptor, HttpRequest, HttpHandler, HttpEvent, HttpErrorResponse } from '@angular/common/http';
 import { isPlatformBrowser } from '@angular/common';
-import { Observable, throwError } from 'rxjs';
-import { catchError, switchMap } from 'rxjs/operators';
+import { Observable, throwError, timer } from 'rxjs';
+import { catchError, retry, switchMap } from 'rxjs/operators';
 import { Token } from '../services/Token/token';
 import { Auth } from '../services/Auth/auth';
 import { Notification } from '../services/Notification/notification';
@@ -15,6 +15,20 @@ import { describeError, formatDescribedError } from '../services/Errors/error-me
  * (HttpContextToken et non header : aucun impact CORS.)
  */
 const REFRESH_RETRIED = new HttpContextToken<boolean>(() => false);
+
+/** Nombre de nouvelles tentatives automatiques d'une lecture refusée en 429. */
+const MAX_429_RETRIES = 3;
+
+/**
+ * Appels « de fond » : ils ont déjà une solution de repli silencieuse. Une
+ * erreur sur eux ne doit JAMAIS afficher de message à l'utilisateur
+ * (ex. « Culte non trouvé » au moment de la connexion).
+ */
+const SILENT_URL_PARTS = [
+  '/api/v1/Service/offering-alerts',
+  '/api/v1/Auth/me',
+  '/api/v1/Auth/check-auth',
+];
 
 @Injectable()
 export class AuthInterceptor implements HttpInterceptor {
@@ -90,6 +104,7 @@ export class AuthInterceptor implements HttpInterceptor {
     const clonedRequest = request.clone({ setHeaders: headers });
 
     return next.handle(clonedRequest).pipe(
+      this.retryOn429(request),
       catchError((error: HttpErrorResponse) => {
         if (error.status === 401) {
           // 401 = token expiré ou invalide. On tente UN renouvellement
@@ -134,7 +149,33 @@ export class AuthInterceptor implements HttpInterceptor {
    * Les erreurs de validation (champs) restent accessibles au formulaire via
    * `error.error.fields` ; le toast donne le contexte général.
    */
+  /**
+   * 429 (trop de requêtes) sur une LECTURE : on patiente puis on réessaie
+   * automatiquement, au lieu de laisser l'écran vide après une reconnexion
+   * rapide. Les écritures ne sont jamais rejouées.
+   */
+  private retryOn429<T>(request: HttpRequest<any>) {
+    return retry<T>({
+      count: request.method === 'GET' ? MAX_429_RETRIES : 0,
+      delay: (error: HttpErrorResponse, attempt: number) => {
+        if (error?.status !== 429) return throwError(() => error);
+        const header = Number(error.headers?.get?.('Retry-After'));
+        const waitMs = Number.isFinite(header) && header > 0
+          ? Math.min(header * 1000, 5000)
+          : 800 * Math.pow(2, attempt - 1);
+        return timer(waitMs);
+      },
+    });
+  }
+
+  private isSilentUrl(url: string): boolean {
+    return SILENT_URL_PARTS.some((part) => url.includes(part));
+  }
+
   private presentError(error: HttpErrorResponse, url: string): void {
+    // Appels de fond : erreur gérée par l'appelant, jamais de message affiché.
+    if (this.isSilentUrl(url) && error.status !== 401) return;
+
     const described = describeError(error);
 
     const now = Date.now();

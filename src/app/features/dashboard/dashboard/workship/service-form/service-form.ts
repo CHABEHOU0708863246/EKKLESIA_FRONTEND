@@ -4,14 +4,13 @@ import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Subject, distinctUntilChanged, takeUntil } from 'rxjs';
+import { Observable, Subject, catchError, distinctUntilChanged, forkJoin, map, of, shareReplay, takeUntil } from 'rxjs';
 import { Church as ChurchService } from '../../../../../core/services/Church/church';
 import { Church as ChurchModel } from '../../../../../core/models/Church/church.model';
 import {
   ServiceAttendance,
   ServiceCreate,
   ServiceStatus,
-  ServiceStatusLabels,
   ServiceUpdate,
 } from '../../../../../core/models/Events/service.model';
 import { Site } from '../../../../../core/models/Church/site.model';
@@ -23,10 +22,12 @@ import { FormGuide, GuideStep } from '../../../../../core/components/form-guide/
 import { MultiPhotoUpload } from '../../../../../core/components/multi-photo-upload/multi-photo-upload';
 import { AuthImageDirective } from '../../../../../core/directives/auth-image.directive';
 
-const STATUS_OPTIONS = Object.values(ServiceStatus).map((value) => ({
-  value,
-  label: ServiceStatusLabels[value],
-}));
+/**
+ * Cache mémoire de la liste des pasteurs (5 min) : le formulaire s'ouvre
+ * instantanément après la première visite, même sur un réseau mobile lent.
+ */
+const PASTORS_CACHE_TTL_MS = 5 * 60 * 1000;
+let pastorsCache: { at: number; list$: Observable<User[]> } | null = null;
 
 type PreacherMode = 'internal' | 'external';
 
@@ -88,7 +89,6 @@ export class ServiceForm implements OnInit, OnDestroy {
     { icon: 'bx-save', tone: 'success', text: 'Vérifiez les champs requis (*) puis enregistrez le culte.' },
   ];
 
-  readonly statusOptions = STATUS_OPTIONS;
   readonly ServiceStatus = ServiceStatus;
 
   // ── État ──
@@ -128,6 +128,17 @@ export class ServiceForm implements OnInit, OnDestroy {
   selectedPhotos: File[] = [];
   /** Photos déjà enregistrées (édition). */
   existingPhotoIds: string[] = [];
+  /** Photos existantes que l'utilisateur a retirées (supprimées après l'enregistrement). */
+  removedPhotoIds: string[] = [];
+  /** Liste des pasteurs ouverte (sélecteur avec recherche). */
+  preacherListOpen = signal(false);
+  /** Identifiant du pasteur choisi (miroir du contrôle, pour l'affichage). */
+  private selectedPreacherId = signal<string>('');
+  /** Pasteur actuellement sélectionné (affiché en carte). */
+  selectedPreacher = computed(() => {
+    const id = this.selectedPreacherId();
+    return id ? this.allPreachers().find((u) => u.id === id) ?? null : null;
+  });
 
   constructor(
     private fb: FormBuilder,
@@ -149,7 +160,6 @@ export class ServiceForm implements OnInit, OnDestroy {
 
       bibleText: [''],
       theme: [''],
-      status: [ServiceStatus.Scheduled, Validators.required],
       notes: [''],
       attendance: this.fb.group({
         men: [0, [Validators.min(0)]],
@@ -187,6 +197,10 @@ export class ServiceForm implements OnInit, OnDestroy {
         this.sites.set([]);
         if (churchId) this.loadSites(churchId);
       });
+
+    this.form.get('preacherId')?.valueChanges
+      .pipe(takeUntil(this.destroy$))
+      .subscribe((id: string) => this.selectedPreacherId.set(id || ''));
 
     this.form.get('preacherMode')?.valueChanges
       .pipe(distinctUntilChanged(), takeUntil(this.destroy$))
@@ -236,6 +250,19 @@ export class ServiceForm implements OnInit, OnDestroy {
 
   onPreacherFilterInput(event: Event): void {
     this.preacherFilter.set((event.target as HTMLInputElement).value ?? '');
+    this.preacherListOpen.set(true);
+  }
+
+  selectPreacher(user: User): void {
+    const ctrl = this.form.get('preacherId');
+    ctrl?.setValue(user.id);
+    ctrl?.markAsTouched();
+    this.preacherFilter.set('');
+    this.preacherListOpen.set(false);
+  }
+
+  changePreacher(): void {
+    this.preacherListOpen.set(true);
   }
 
   get isExternalPreacher(): boolean {
@@ -290,7 +317,6 @@ export class ServiceForm implements OnInit, OnDestroy {
       preacherName: hasInternalPreacher ? '' : (service.preacherName || ''),
       bibleText: service.bibleText || '',
       theme: service.theme || '',
-      status: service.status || ServiceStatus.Scheduled,
       notes: service.notes || '',
       attendance: {
         men: service.attendance?.men || 0,
@@ -310,6 +336,7 @@ export class ServiceForm implements OnInit, OnDestroy {
       ? (service.attendance as any).photoUrls
       : (service.attendance?.photoUrl ? [service.attendance.photoUrl] : []);
     this.existingPhotoIds = urls;
+    this.removedPhotoIds = [];
 
     this.applyPreacherMode(mode, false);
 
@@ -364,22 +391,36 @@ export class ServiceForm implements OnInit, OnDestroy {
    */
   private loadPreachers(): void {
     this.loadingPreachers.set(true);
-    this.userService
-      .getPastors('', 1, 50)
+    if (!pastorsCache || Date.now() - pastorsCache.at > PASTORS_CACHE_TTL_MS) {
+      const list$ = this.userService.getPastors('', 1, 500).pipe(
+        map((response) => {
+          if (!response?.success) throw new Error(response?.message || 'pastors');
+          return (response?.data?.items ?? []).map(pastorToUser) as User[];
+        }),
+        shareReplay(1),
+      );
+      pastorsCache = { at: Date.now(), list$ };
+    }
+
+    pastorsCache.list$
       .pipe(takeUntil(this.destroy$))
       .subscribe({
-        next: (response) => {
-          const pastors = (response?.data?.items ?? []).map(pastorToUser);
-          this.allPreachers.set(pastors as User[]);
+        next: (pastors) => {
+          this.allPreachers.set(pastors);
           this.loadingPreachers.set(false);
         },
         error: (err) => {
+          pastorsCache = null; // nouvel essai à la prochaine ouverture
           console.error('❌ Échec chargement pasteurs', err?.status, err?.error);
           this.allPreachers.set([]);
           this.loadingPreachers.set(false);
-          this.error.set('Impossible de charger la liste des pasteurs.');
         },
       });
+  }
+
+  retryLoadPreachers(): void {
+    pastorsCache = null;
+    this.loadPreachers();
   }
 
   // ──────────────────────────────────────────────────────────────
@@ -389,6 +430,15 @@ export class ServiceForm implements OnInit, OnDestroy {
   /** Callback du composant multi-photos (1 à 5). */
   onPhotosChange(files: File[]): void {
     this.selectedPhotos = files;
+  }
+
+  /** Photo existante retirée volontairement par l'utilisateur. */
+  onExistingPhotoRemoved(id: string): void {
+    if (!this.removedPhotoIds.includes(id)) this.removedPhotoIds.push(id);
+  }
+
+  private get keptPhotoIds(): string[] {
+    return this.existingPhotoIds.filter((id) => !this.removedPhotoIds.includes(id));
   }
 
   /** URL d'aperçu d'une photo de culte déjà enregistrée. */
@@ -411,7 +461,7 @@ export class ServiceForm implements OnInit, OnDestroy {
     }
 
     // RG-PHOTO : au moins une photo justificative (1 à 5).
-    if ((this.selectedPhotos.length + this.existingPhotoIds.length) < 1) {
+    if ((this.selectedPhotos.length + this.keptPhotoIds.length) < 1) {
       this.error.set('Au moins une photo justificative est obligatoire (1 à 5 photos).');
       return;
     }
@@ -436,7 +486,8 @@ export class ServiceForm implements OnInit, OnDestroy {
       preacherName: preacherName || undefined,
       bibleText: rawValue.bibleText || undefined,
       theme: rawValue.theme || undefined,
-      status: rawValue.status || ServiceStatus.Scheduled,
+      // Règle client : un culte enregistré est toujours « Terminé ».
+      status: ServiceStatus.Completed,
       notes: rawValue.notes || undefined,
       attendance: {
         men: rawValue.attendance?.men || 0,
@@ -458,11 +509,7 @@ export class ServiceForm implements OnInit, OnDestroy {
       next: (response: any) => {
         this.saving.set(false);
         if (response && response.isSuccess !== false && response.id) {
-          if (this.selectedPhotos.length) {
-            this.uploadPhotos(response.id);
-          } else {
-            this.router.navigate(['/dashboard/cultes']);
-          }
+          this.syncPhotos(response.id);
         } else {
           this.error.set(response?.errorMessage || "Erreur lors de l'enregistrement.");
         }
@@ -479,32 +526,62 @@ export class ServiceForm implements OnInit, OnDestroy {
   // UPLOAD DE LA PHOTO (après création du culte)
   // ──────────────────────────────────────────────────────────────
 
-  private uploadPhotos(serviceId: string): void {
-    if (!this.selectedPhotos.length) {
+  /**
+   * Photos après enregistrement : les photos existantes sont TOUJOURS conservées
+   * (le serveur les garde) ; seules celles que l'utilisateur a retirées sont
+   * supprimées, puis les nouvelles sont ajoutées.
+   */
+  private syncPhotos(serviceId: string): void {
+    const removals = this.isEditMode() ? [...this.removedPhotoIds] : [];
+    if (!removals.length && !this.selectedPhotos.length) {
       this.router.navigate(['/dashboard/cultes']);
       return;
     }
 
-    this.serviceService.uploadPhotos(serviceId, this.selectedPhotos)
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: () => {
-          // L'endpoint d'upload enregistre déjà les photos côté serveur.
-          // On ne refait PAS de PUT (interdit si le culte est « Terminé »).
-          this.router.navigate(['/dashboard/cultes']);
-        },
-        error: () => this.router.navigate(['/dashboard/cultes']),
-      });
+    this.saving.set(true);
+    const delete$ = removals.length
+      ? forkJoin(removals.map((id) => this.serviceService.deletePhoto(serviceId, id).pipe(catchError(() => of(null)))))
+      : of([]);
+
+    delete$.pipe(takeUntil(this.destroy$)).subscribe(() => {
+      if (!this.selectedPhotos.length) {
+        this.saving.set(false);
+        this.router.navigate(['/dashboard/cultes']);
+        return;
+      }
+      this.serviceService.uploadPhotos(serviceId, this.selectedPhotos)
+        .pipe(takeUntil(this.destroy$))
+        .subscribe({
+          next: () => {
+            this.saving.set(false);
+            this.router.navigate(['/dashboard/cultes']);
+          },
+          error: (err) => {
+            this.saving.set(false);
+            this.error.set(err?.error?.message || "Le culte est enregistré, mais l'envoi des photos a échoué. Réessayez.");
+            // Le culte existe désormais : on bascule en modification pour réessayer.
+            this.existingPhotoIds = this.keptPhotoIds;
+            this.removedPhotoIds = [];
+            if (!this.isEditMode()) {
+              this.isEditMode.set(true);
+              this.serviceId = serviceId;
+            }
+          },
+        });
+    });
   }
 
   // ──────────────────────────────────────────────────────────────
   // UTILITAIRES
   // ──────────────────────────────────────────────────────────────
 
+  /** Date au format du champ datetime-local, en heure LOCALE (pas UTC). */
   private formatDateInput(date: string): string {
     if (!date) return '';
     const d = new Date(date);
-    return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 16);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
   getUserFullName(user: User): string {

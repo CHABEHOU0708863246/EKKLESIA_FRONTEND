@@ -275,9 +275,127 @@
 
 /* Responsive */
 @media (max-width: 768px) {
-  .sf-grid-2, .sf-grid-3 {
+  .sf-container {
+    margin: 1rem auto;
+    padding: 0 0.75rem;
+  }
+
+  .sf-header {
+    margin-bottom: 1rem;
+    gap: 0.5rem;
+
+    h1 { font-size: 1.35rem; }
+  }
+
+  .sf-grid-2 {
     grid-template-columns: 1fr;
   }
+
+  /* Effectifs : 3 petites cases côte à côte restent lisibles sur mobile. */
+  .sf-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .sf-field {
+    input, select, textarea {
+      font-size: 16px; /* évite le zoom automatique sur iOS */
+      min-height: 44px;
+    }
+  }
+
+  .sf-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--color-surface, #fff);
+    padding: 0.75rem 0;
+    margin-top: 0.5rem;
+    z-index: 5;
+
+    button { flex: 1; min-height: 48px; }
+  }
+}
+
+/* ─── Sélecteur de pasteur (recherche + liste cliquable) ─── */
+.sf-pick-list {
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--color-surface, #fff);
+
+  .sf-search-result {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    min-height: 52px;
+    padding: 0.55rem 0.8rem;
+    background: none;
+    border: none;
+    border-bottom: 1px solid #f0f2f4;
+    text-align: left;
+    cursor: pointer;
+    color: inherit;
+
+    &:last-child { border-bottom: none; }
+    &:hover, &:focus-visible { background: #f0f4f8; }
+    &.sf-selected { background: #e3f0f7; }
+  }
+}
+
+.sf-mini-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #2a6f94;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+
+.sf-mini-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  strong {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sf-mini-role {
+    font-size: 0.8rem;
+    color: #6c7a8a;
+  }
+}
+
+.sf-picked {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.8rem;
+  border: 2px solid #2a6f94;
+  border-radius: 8px;
+  background: #f3f8fb;
+}
+
+.sf-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #2a6f94;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 

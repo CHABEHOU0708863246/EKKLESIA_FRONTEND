@@ -58,6 +58,11 @@ photoUrl: SafeUrl | null = null;
   searchControl = new FormControl('');
   statusControl = new FormControl('');
   preacherControl = new FormControl('');
+  /** Filtre par date (jour local, format AAAA-MM-JJ). */
+  dateFromControl = new FormControl('');
+  dateToControl = new FormControl('');
+  /** Raccourci de période actif (pour surligner le bouton). */
+  activePeriod = signal<'' | 'today' | 'week' | 'month'>('');
 
   // ── Liste des prédicateurs (pour le filtre) ──
   preachers = signal<User[]>([]);
@@ -137,6 +142,62 @@ photoUrl: SafeUrl | null = null;
         this.currentPage.set(1);
         this.loadServices();
       });
+
+    for (const ctrl of [this.dateFromControl, this.dateToControl]) {
+      ctrl.valueChanges
+        .pipe(debounceTime(150), distinctUntilChanged(), takeUntil(this.destroy$))
+        .subscribe(() => {
+          this.activePeriod.set('');
+          this.currentPage.set(1);
+          this.loadServices();
+        });
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────────
+  // FILTRE PAR DATE
+  // ──────────────────────────────────────────────────────────────
+
+  /** Raccourcis simples : aujourd'hui, cette semaine, ce mois. */
+  setPeriod(period: 'today' | 'week' | 'month'): void {
+    const now = new Date();
+    let from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let to = new Date(from);
+    if (period === 'week') {
+      const day = (from.getDay() + 6) % 7; // lundi = 0
+      from = new Date(from.getFullYear(), from.getMonth(), from.getDate() - day);
+      to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6);
+    } else if (period === 'month') {
+      from = new Date(now.getFullYear(), now.getMonth(), 1);
+      to = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    }
+    this.dateFromControl.setValue(this.toInputDate(from), { emitEvent: false });
+    this.dateToControl.setValue(this.toInputDate(to), { emitEvent: false });
+    this.activePeriod.set(period);
+    this.currentPage.set(1);
+    this.loadServices();
+  }
+
+  clearDates(): void {
+    this.dateFromControl.setValue('', { emitEvent: false });
+    this.dateToControl.setValue('', { emitEvent: false });
+    this.activePeriod.set('');
+    this.currentPage.set(1);
+    this.loadServices();
+  }
+
+  private toInputDate(d: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  /** Début (00:00) ou fin (23:59:59) du jour LOCAL, en ISO pour l'API. */
+  private dayBoundIso(value: string | null, end: boolean): string | undefined {
+    if (!value) return undefined;
+    const [y, m, d] = value.split('-').map(Number);
+    if (!y || !m || !d) return undefined;
+    const date = end ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d, 0, 0, 0, 0);
+    return date.toISOString();
   }
 
   ngOnDestroy(): void {
@@ -152,7 +213,7 @@ photoUrl: SafeUrl | null = null;
     this.loadingPreachers.set(true);
     // Endpoint dédié, accessible aux non-administrateurs (pasteur de site…).
     this.userService
-      .getPastors('', 1, 50)
+      .getPastors('', 1, 500)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (response) => {
@@ -177,6 +238,8 @@ photoUrl: SafeUrl | null = null;
       title: this.searchControl.value || undefined,
       status: this.statusControl.value as ServiceStatus || undefined,
       preacherId: this.preacherControl.value || undefined,
+      dateFrom: this.dayBoundIso(this.dateFromControl.value, false),
+      dateTo: this.dayBoundIso(this.dateToControl.value, true),
     };
 
     this.serviceService
@@ -232,6 +295,9 @@ photoUrl: SafeUrl | null = null;
     this.searchControl.setValue('', { emitEvent: false });
     this.statusControl.setValue('', { emitEvent: false });
     this.preacherControl.setValue('', { emitEvent: false });
+    this.dateFromControl.setValue('', { emitEvent: false });
+    this.dateToControl.setValue('', { emitEvent: false });
+    this.activePeriod.set('');
     this.currentPage.set(1);
     this.loadServices();
   }
